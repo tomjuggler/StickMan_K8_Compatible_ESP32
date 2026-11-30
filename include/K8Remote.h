@@ -57,6 +57,9 @@ void k8RemoteBegin();
 // Returns SIG_NONE when no complete, non-repeat NEC frame was received.
 K8Signal k8RemotePoll();
 
+// Number of IR frames received (including repeats) since boot - diagnostics.
+uint32_t k8RemoteFrameCount();
+
 // Human readable name for a signal (Serial diagnostics only).
 const char* k8SignalName(K8Signal signal);
 

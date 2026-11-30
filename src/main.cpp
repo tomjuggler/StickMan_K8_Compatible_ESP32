@@ -22,6 +22,7 @@
 
 // No WiFi/networking headers: the radio is never initialised on this build.
 #include <string.h>
+#include <esp_system.h>
 
 // ----------------------------------------------------------------------------
 // Globals
@@ -401,6 +402,8 @@ void setup() {
     delay(50);
     DBG_PRINTLN(F(""));
     DBG_PRINTLN(F("StickMan K8 Compatible - starting"));
+    DBG_PRINT(F("[BOOT] reset reason="));
+    DBG_PRINTLN((int)esp_reset_reason());
 
     // WiFi/Bluetooth are never initialised, so the radio stays off and no
     // WiFi stack code is linked in.
@@ -447,5 +450,18 @@ void loop() {
         renderCurrent();
     }
 
+    // Heartbeat: proves whether the loop is still alive when IR goes quiet.
+    static uint32_t lastHeartbeatMs = 0;
+    if (millis() - lastHeartbeatMs >= 2000) {
+        lastHeartbeatMs = millis();
+        DBG_PRINT(F("[HB] up="));
+        DBG_PRINT(millis() / 1000);
+        DBG_PRINT(F("s ir="));
+        DBG_PRINT(k8RemoteFrameCount());
+        DBG_PRINT(F(" heap="));
+        DBG_PRINT(ESP.getFreeHeap());
+        DBG_PRINT(F(" sig="));
+        DBG_PRINTLN(k8SignalName(inSignal));
+    }
     yield();
 }

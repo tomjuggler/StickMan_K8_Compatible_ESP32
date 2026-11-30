@@ -76,10 +76,18 @@ void k8RemoteBegin() {
     }
 }
 
+static uint32_t sIrFrameCount = 0;
+
+uint32_t k8RemoteFrameCount() {
+    return sIrFrameCount;
+}
+
 K8Signal k8RemotePoll() {
     if (!TinyReceiverDecode()) {
         return SIG_NONE; // no new frame yet
     }
+
+    sIrFrameCount++;
 
     const uint16_t address = TinyIRReceiverData.Address;
     const uint8_t  command = (uint8_t)(TinyIRReceiverData.Command & 0xFF);
