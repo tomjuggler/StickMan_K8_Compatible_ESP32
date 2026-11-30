@@ -64,7 +64,86 @@ void k8RemoteBegin() {
     DBG_PRINTLN(IR_RECEIVE_PIN);
 }
 
+/*
+ * Receiver watchdog.
+ *
+ * IRremote 4.4.3 samples the receiver from a 50 us hardware-timer interrupt on
+ * ESP32.  On the ESP32-C3 that receive path can wedge: the sampling timer
+ * stops firing, or the state machine is left in MARK/SPACE after an electrical
+ * glitch (the WS2812 strip switching is a good source of those).  Once that
+ * happens decode() never returns a frame again and only a board reset helps.
+ *
+ * Detect both conditions and re-arm the receiver instead:
+ *   - the sampling timer is dead when TickCounterForISR stops advancing
+ *     (it increments every 50 us and is clipped at UINT16_MAX while idle),
+ *     or when the input is held LOW with the state machine still IDLE
+ *     (a real mark would have moved it to MARK within 50 us);
+ *   - the state machine is wedged when it sits in MARK/SPACE far longer than
+ *     any NEC frame (a complete frame including the trailing gap is ~110 ms).
+ */
+static void k8ReceiverWatchdog() {
+    static uint32_t lastCheckMs = 0;
+    static uint32_t lastTick    = 0;
+    static bool     haveTick    = false;
+    static uint8_t  lastState   = IR_REC_STATE_IDLE;
+    static uint32_t changedMs   = 0;
+    static uint32_t lowSinceMs  = 0;
+    static uint32_t lastRearmMs = 0;
+
+    uint32_t now = millis();
+    if (now - lastCheckMs < 50) return;
+    lastCheckMs = now;
+
+    uint32_t tick  = irparams.TickCounterForISR;
+    uint8_t  state = irparams.StateForISR;
+
+    // 1) Sampling timer no longer ticking (skip the clipped idle value).
+    bool tickStalled = haveTick && (tick == lastTick) && (tick < UINT16_MAX);
+
+    // 2) Input held LOW while still IDLE - the timer is not sampling at all.
+    if (digitalRead(IR_RECEIVE_PIN) == LOW) {
+        if (lowSinceMs == 0) lowSinceMs = now;
+    } else {
+        lowSinceMs = 0;
+    }
+    bool inputIgnored = (lowSinceMs != 0) && (state == IR_REC_STATE_IDLE) &&
+                        (now - lowSinceMs > 5);
+
+    // 3) State machine stuck mid-frame for far longer than any NEC frame.
+    if (state != lastState) {
+        lastState = state;
+        changedMs = now;
+    }
+    bool stateWedged = (state == IR_REC_STATE_MARK || state == IR_REC_STATE_SPACE) &&
+                       (now - changedMs > 250);
+
+    if ((tickStalled || inputIgnored || stateWedged) &&
+        (now - lastRearmMs >= 500)) {
+        lastRearmMs = now;
+#if SERIAL_DEBUG
+        if (tickStalled || inputIgnored) {
+            DBG_PRINTLN(F("[IR] watchdog: timer stalled - re-arming receiver"));
+        } else {
+            DBG_PRINTLN(F("[IR] watchdog: receiver wedged - re-arming receiver"));
+        }
+#endif
+        noInterrupts();
+        irparams.StateForISR      = IR_REC_STATE_IDLE;
+        irparams.TickCounterForISR = 0;
+        interrupts();
+        IrReceiver.start(); // make sure the sampling timer is running again
+        lastState   = IR_REC_STATE_IDLE;
+        changedMs   = now;
+        lowSinceMs  = 0;
+        tick        = 0;
+    }
+
+    lastTick = tick;
+    haveTick = true;
+}
+
 K8Signal k8RemotePoll() {
+    k8ReceiverWatchdog();
     if (!IrReceiver.decode()) {
         return SIG_NONE; // no new frame yet
     }
