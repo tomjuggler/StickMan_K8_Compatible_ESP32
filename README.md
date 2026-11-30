@@ -69,10 +69,9 @@ for a quieter, slightly smaller build.
 **Why IRremote 4.4.3 and not a newer 4.x?**
 The ESP32-C3 reference project (`SmartPoi_ESP32_Single_Colour_Remote`) pins
 `IRremote` **4.4.3**: newer 4.x releases regress on ESP32 (timer setup / Arduino
-core 3.x interactions), so 4.4.3 is kept deliberately. It supports the
-ESP32-C3 and Arduino core 3.x receive path through a 50 us hardware-timer
-interrupt, and exposes the K8 command byte as
-`IrReceiver.decodedIRData.command`.
+core 3.x interactions), so 4.4.3 is kept deliberately. Its bundled
+`TinyIRReceiver` decodes NEC from a pin-change (GPIO edge) interrupt using
+`micros()`, and exposes the K8 command byte as `TinyIRReceiverData.Command`.
 
 > The PlatformIO registry only carries 4.4.0-4.4.2 and then 4.5.0+, so the
 > exact 4.4.3 release is pulled from its GitHub tag
@@ -83,12 +82,12 @@ Both reference projects already use `IRremote` 4.x. `IRremoteESP8266` is a
 perfectly good alternative - only `K8Remote.cpp` would change - but it is not
 the library validated with this remote.
 
-**FastLED + IR coexistence.** FastLED transmits over the ESP32 RMT peripheral,
-while IRremote samples the receiver from a 50 us gptimer interrupt. The two use
-different hardware and the RMT transfer does not disable interrupts for the
-whole frame, so NEC reception continues during `FastLED.show()`. On the ESP8266
-original a `FASTLED_INTERRUPT_RETRY_COUNT` workaround was required; it is not
-needed on the C3 and has been removed.
+**FastLED + IR coexistence.** FastLED transmits over the ESP32 RMT peripheral.
+IR reception uses IRremote's `TinyIRReceiver`, which decodes from a pin-change
+(GPIO edge) interrupt and `micros()` timings. There is no 50 us sampling timer
+for the strip refresh to starve, so reception does not die during
+`FastLED.show()`. (The timer-based `IrReceiver` was found to stop receiving on
+the C3 after a while and was replaced by the edge-interrupt decoder.)
 
 ---
 
